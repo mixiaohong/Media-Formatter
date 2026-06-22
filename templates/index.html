@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Media Formatter</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Local Media Tool</p>
+          <h1>Resize, convert, and compress images or videos</h1>
+          <p class="subcopy">Upload one file, set width, height, resolution preset, target size, and output format, then download the processed result.</p>
+          <div class="access-strip">
+            <div>
+              <span>Current device</span>
+              <strong>{{ local_url }}</strong>
+            </div>
+            <div>
+              <span>Same network</span>
+              <strong>{{ lan_url }}</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tool-grid">
+        <form class="tool-panel" action="/process" method="post" enctype="multipart/form-data">
+          <div class="field full-width">
+            <label for="media_file">File</label>
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-controls="media_file">
+              <span class="dropzone-title">Drop files here</span>
+              <span class="dropzone-copy">or click to choose image or video files</span>
+              <span class="dropzone-meta" id="file_summary">No files selected</span>
+            </div>
+            <input id="media_file" name="media_file" type="file" accept="image/*,video/*" multiple required>
+          </div>
+
+          <div class="field">
+            <label for="width">Width (px)</label>
+            <input id="width" name="width" type="number" min="1" placeholder="Auto">
+          </div>
+
+          <div class="field">
+            <label for="height">Height (px)</label>
+            <input id="height" name="height" type="number" min="1" placeholder="Auto">
+          </div>
+
+          <div class="field">
+            <label for="resolution_preset">Resolution preset</label>
+            <select id="resolution_preset" name="resolution_preset">
+              {% for preset in presets %}
+              <option value="{{ preset }}">{{ preset }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="dpi">DPI (images)</label>
+            <input id="dpi" name="dpi" type="number" min="1" placeholder="Original">
+          </div>
+
+          <div class="field">
+            <label for="target_size_mb">Target size (MB)</label>
+            <input id="target_size_mb" name="target_size_mb" type="number" min="0.1" step="0.1" placeholder="Optional">
+          </div>
+
+          <div class="field media-option" data-media-option="image">
+            <label for="image_format">Image format</label>
+            <select id="image_format" name="image_format">
+              {% for fmt in image_formats %}
+              <option value="{{ fmt }}">{{ fmt|upper }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field media-option" data-media-option="video">
+            <label for="video_format">Video format</label>
+            <select id="video_format" name="video_format">
+              {% for fmt in video_formats %}
+              <option value="{{ fmt }}">{{ fmt|upper }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="actions full-width">
+            <button type="submit">Process File</button>
+          </div>
+        </form>
+
+        <section class="result-panel">
+          {% if error %}
+          <div class="status error">{{ error }}</div>
+          {% endif %}
+
+          {% if results %}
+          <div class="status success">Finished processing {{ results|length }} file{% if results|length > 1 %}s{% endif %}</div>
+          {% for result in results %}
+          <article class="result-card">
+            <div class="result-card-head">
+              <h2>{{ result.original_name }}</h2>
+              <a class="download-link compact" href="{{ result.download_url }}">Download</a>
+            </div>
+            <dl class="result-grid">
+            <div>
+              <dt>Type</dt>
+              <dd>{{ result.media_type }}</dd>
+            </div>
+            <div>
+              <dt>Format</dt>
+              <dd>{{ result.format }}</dd>
+            </div>
+            <div>
+              <dt>Output size</dt>
+              <dd>{{ result.output_size_mb }} MB</dd>
+            </div>
+            <div>
+              <dt>Dimensions</dt>
+              <dd>{{ result.width }} x {{ result.height }}</dd>
+            </div>
+            <div>
+              <dt>Requested width</dt>
+              <dd>{{ result.requested_width }}</dd>
+            </div>
+            <div>
+              <dt>Requested height</dt>
+              <dd>{{ result.requested_height }}</dd>
+            </div>
+            <div>
+              <dt>DPI</dt>
+              <dd>{{ result.dpi }}</dd>
+            </div>
+            <div>
+              <dt>Target size</dt>
+              <dd>{{ result.target_size_mb }}</dd>
+            </div>
+            </dl>
+          </article>
+          {% endfor %}
+          {% else %}
+          <div class="placeholder">
+            <h2>Output will appear here</h2>
+            <p>Use image format for photos and graphics. Use video format for clips. Width and height can be left empty to preserve the original values. You can upload one file or several at once.</p>
+          </div>
+          {% endif %}
+        </section>
+      </section>
+    </main>
+    <script>
+      (() => {
+        const fileInput = document.getElementById("media_file");
+        const mediaOptionFields = document.querySelectorAll("[data-media-option]");
+        const dpiField = document.getElementById("dpi")?.closest(".field");
+        const fileSummary = document.getElementById("file_summary");
+        const dropzone = document.getElementById("dropzone");
+
+        function setFieldState(field, visible) {
+          if (!field) return;
+          field.hidden = !visible;
+          const control = field.querySelector("select, input");
+          if (control) {
+            control.disabled = !visible;
+          }
+        }
+
+        function detectMediaType(file) {
+          if (!file) return null;
+          if (file.type.startsWith("image/")) return "image";
+          if (file.type.startsWith("video/")) return "video";
+          const lowerName = file.name.toLowerCase();
+          if (/\.(jpg|jpeg|png|webp|bmp|tiff|tif|gif)$/.test(lowerName)) return "image";
+          if (/\.(mp4|mov|webm|avi|mkv|m4v)$/.test(lowerName)) return "video";
+          return null;
+        }
+
+        function setSummary(files) {
+          if (!fileSummary) return;
+          if (!files || files.length === 0) {
+            fileSummary.textContent = "No files selected";
+            return;
+          }
+          if (files.length === 1) {
+            fileSummary.textContent = files[0].name;
+            return;
+          }
+          fileSummary.textContent = `${files.length} files selected`;
+        }
+
+        function syncMediaOptions() {
+          const files = fileInput?.files;
+          const file = files?.[0];
+          const mediaType = detectMediaType(file);
+
+          mediaOptionFields.forEach((field) => {
+            const optionType = field.getAttribute("data-media-option");
+            setFieldState(field, !mediaType || mediaType === optionType);
+          });
+
+          if (dpiField) {
+            setFieldState(dpiField, mediaType !== "video");
+          }
+
+          setSummary(files);
+        }
+
+        fileInput?.addEventListener("change", syncMediaOptions);
+        dropzone?.addEventListener("click", () => fileInput?.click());
+        dropzone?.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            fileInput?.click();
+          }
+        });
+
+        ["dragenter", "dragover"].forEach((eventName) => {
+          dropzone?.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropzone.classList.add("is-dragging");
+          });
+        });
+
+        ["dragleave", "dragend", "drop"].forEach((eventName) => {
+          dropzone?.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropzone.classList.remove("is-dragging");
+          });
+        });
+
+        dropzone?.addEventListener("drop", (event) => {
+          const files = event.dataTransfer?.files;
+          if (!files || !fileInput) return;
+          fileInput.files = files;
+          syncMediaOptions();
+        });
+
+        syncMediaOptions();
+      })();
+    </script>
+  </body>
+</html>

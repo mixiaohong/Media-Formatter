@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+
+uploads/
+outputs/
+
+*.log
+*.err
+*.out
+
+cloudflared.exe
+start_media_formatter.bat
+
+.env
+.venv/
+venv/
